@@ -1,0 +1,163 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  passwordHash  String
+  role          Role      @default(PATIENT)
+  firstName     String
+  lastName      String
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  patientProfile PatientProfile?
+  doctorProfile  DoctorProfile?
+  auditLogs      AuditLog[]
+}
+
+enum Role {
+  ADMIN
+  DOCTOR
+  PATIENT
+}
+
+model PatientProfile {
+  id            String    @id @default(cuid())
+  userId        String    @unique
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  dateOfBirth   DateTime?
+  gender        String?
+  bloodType     String?
+  allergies     String?
+  medicalHistory String?
+  phone         String?
+  address       String?
+  emergencyContact String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  appointments  Appointment[]
+  diagnoses     Diagnosis[]
+  prescriptions Prescription[]
+  labReports    LabReport[]
+}
+
+model DoctorProfile {
+  id            String    @id @default(cuid())
+  userId        String    @unique
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  specialty     String
+  licenseNumber String    @unique
+  department    String?
+  experience    Int?
+  rating        Float?    @default(4.8)
+  available     Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  appointments  Appointment[]
+  diagnoses     Diagnosis[]
+  prescriptions Prescription[]
+  labReports    LabReport[]
+}
+
+model Appointment {
+  id          String    @id @default(cuid())
+  patientId   String
+  doctorId    String
+  patient     PatientProfile @relation(fields: [patientId], references: [id])
+  doctor      DoctorProfile  @relation(fields: [doctorId], references: [id])
+  scheduledAt DateTime
+  status      AppointmentStatus @default(SCHEDULED)
+  reason      String?
+  location    String?
+  notes       String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+}
+
+enum AppointmentStatus {
+  SCHEDULED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+model Diagnosis {
+  id                  String   @id @default(cuid())
+  patientId           String
+  doctorId            String?
+  patient             PatientProfile  @relation(fields: [patientId], references: [id])
+  doctor              DoctorProfile?  @relation(fields: [doctorId], references: [id])
+  chiefComplaint      String
+  severity            Int
+  duration            String?
+  associatedSymptoms  String?
+  aiSuggestion        String?
+  doctorNotes         String?
+  icd10Code           String?
+  status              String   @default("OPEN")
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+}
+
+model Prescription {
+  id              String   @id @default(cuid())
+  patientId       String
+  doctorId        String
+  patient         PatientProfile @relation(fields: [patientId], references: [id])
+  doctor          DoctorProfile  @relation(fields: [doctorId], references: [id])
+  medicationName  String
+  dosage          String
+  frequency       String
+  duration        String?
+  notes           String?
+  isActive        Boolean  @default(true)
+  startDate       DateTime @default(now())
+  endDate         DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model LabReport {
+  id            String   @id @default(cuid())
+  patientId     String
+  doctorId      String?
+  patient       PatientProfile @relation(fields: [patientId], references: [id])
+  doctor        DoctorProfile? @relation(fields: [doctorId], references: [id])
+  reportName    String
+  category      String?
+  datePerformed DateTime
+  status        LabStatus @default(PENDING)
+  fileUrl       String?
+  results       String?
+  notes         String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+enum LabStatus {
+  PENDING
+  NORMAL
+  ABNORMAL
+  REVIEW_NEEDED
+  CRITICAL
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  action    String
+  resource  String
+  metadata  String?
+  ipAddress String?
+  createdAt DateTime @default(now())
+}
