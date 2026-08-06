@@ -20,6 +20,7 @@ model User {
   patientProfile PatientProfile?
   doctorProfile  DoctorProfile?
   auditLogs      AuditLog[]
+  notifications  Notification[]
 }
 
 enum Role {
@@ -159,5 +160,16 @@ model AuditLog {
   resource  String
   metadata  String?
   ipAddress String?
+  createdAt DateTime @default(now())
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  message   String
+  type      String   @default("INFO")
+  isRead    Boolean  @default(false)
   createdAt DateTime @default(now())
 }

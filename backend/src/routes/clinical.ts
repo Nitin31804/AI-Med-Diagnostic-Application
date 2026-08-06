@@ -1,0 +1,218 @@
+import { Router, Response } from 'express'
+import { PrismaClient } from '@prisma/client'
+import { requireAuth, requireRole, AuthRequest } from '../middleware/auth'
+
+const router = Router()
+const prisma = new PrismaClient()
+
+// GET /api/clinical/doctor/queue
+router.get('/doctor/queue', requireAuth, requireRole(['DOCTOR', 'ADMIN']), async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const doctorProfile = await prisma.doctorProfile.findUnique({ where: { userId: req.user!.id } })
+    if (!doctorProfile) { res.status(404).json({ error: 'Doctor profile not found' }); return }
+
+    const appointments = await prisma.appointment.findMany({
+      where: { doctorId: doctorProfile.id },
+      include: {
+        patient: {
+          include: {
+            user: { select: { firstName: true, lastName: true, email: true } },
+            diagnoses: { orderBy: { createdAt: 'desc' }, take: 1 },
+            prescriptions: { where: { isActive: true }, orderBy: { createdAt: 'desc' } },
+            labReports: { orderBy: { datePerformed: 'desc' }, take: 3 }
+          }
+        }
+      },
+      orderBy: { scheduledAt: 'asc' }
+    })
+
+    const queue = appointments.map(appt => {
+      const patient = appt.patient
+      const latestDiagnosis = patient.diagnoses[0]
+      const dob = patient.dateOfBirth
+      const age = dob ? Math.floor((Date.now() - dob.getTime()) / 31557600000) : null
+
+      return {
+        id: patient.id,
+        appointmentId: appt.id,
+        name: `${patient.user.firstName} ${patient.user.lastName}`,
+        email: patient.user.email,
+        age, gender: patient.gender || 'Unknown',
+        bloodType: patient.bloodType || 'Unknown',
+        time: appt.scheduledAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        status: appt.status,
+        reason: appt.reason || 'General Consultation',
+        vitals: { hr: '72 bpm', bp: '120/80 mmHg', temp: '98.6°F', spo2: '98%', weight: '70 kg' },
+        triage: {
+          chiefComplaint: latestDiagnosis?.chiefComplaint || 'No complaint on record',
+          severity: latestDiagnosis?.severity || 1,
+          duration: latestDiagnosis?.duration || 'Unknown',
+          symptoms: latestDiagnosis?.associatedSymptoms ? JSON.parse(latestDiagnosis.associatedSymptoms) : [],
+          aiSuggestion: latestDiagnosis?.aiSuggestion || null,
+        },
+        notes: latestDiagnosis?.doctorNotes || '',
+        prescriptions: patient.prescriptions.map(p => ({ id: p.id, name: p.medicationName, dosage: p.dosage, frequency: p.frequency })),
+        labs: patient.labReports.map(l => ({ id: l.id, name: l.reportName, date: l.datePerformed.toLocaleDateString(), status: l.status }))
+      }
+    })
+
+    res.json(queue)
+  } catch (e) {
+    console.error(e)
+    res.status(500).json({ error: 'Failed to fetch doctor queue' })
+  }
+})
+
+// GET /api/clinical/doctors
+router.get('/doctors', requireAuth, async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const doctors = await prisma.doctorProfile.findMany({
+      include: { user: { select: { firstName: true, lastName: true } } }
+    })
+    res.json(doctors.map(d => ({
+      id: d.id,
+      name: `Dr. ${d.user.firstName} ${d.user.lastName}`,
+      specialty: d.specialty
+    })))
+  } catch (e) {
+    res.status(500).json({ error: 'Failed to fetch doctors' })
+  }
+})
+
+// POST /api/clinical/patient/appointments
+router.post('/patient/appointments', requireAuth, requireRole(['PATIENT']), async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const patientProfile = await prisma.patientProfile.findUnique({ where: { userId: req.user!.id } })
+    if (!patientProfile) { res.status(404).json({ error: 'Patient profile not found' }); return }
+    
+    const { doctorId, date, time, reason } = req.body
+    
+    // Convert date + time to ISO DateTime
+    const scheduledAt = new Date(`${date}T${time}:00`)
+    
+    const appt = await prisma.appointment.create({
+      data: {
+        patientId: patientProfile.id,
+        doctorId,
+        scheduledAt,
+        reason,
+        status: 'SCHEDULED',
+        location: 'Main Clinic'
+      }
+    })
+    res.json({ success: true, appointment: appt })
+  } catch (e) {
+    console.error(e)
+    res.status(500).json({ error: 'Failed to book appointment' })
+  }
+})
+
+// POST /api/clinical/patient/vitals
+router.post('/patient/vitals', requireAuth, requireRole(['PATIENT']), async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const patientProfile = await prisma.patientProfile.findUnique({ where: { userId: req.user!.id } })
+    if (!patientProfile) { res.status(404).json({ error: 'Patient profile not found' }); return }
+    
+    // Save vitals safely by storing them as a "VITALS" category LabReport to avoid schema changes
+    await prisma.labReport.create({
+      data: {
+        patientId: patientProfile.id,
+        reportName: 'Daily Vitals Log',
+        category: 'VITALS',
+        datePerformed: new Date(),
+        status: 'NORMAL',
+        results: JSON.stringify(req.body)
+      }
+    })
+    res.json({ success: true })
+  } catch (e) {
+    res.status(500).json({ error: 'Failed to log vitals' })
+  }
+})
+
+// POST /api/clinical/patient/prescriptions/:id/refill
+router.post('/patient/prescriptions/:id/refill', requireAuth, requireRole(['PATIENT']), async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    await prisma.prescription.update({
+      where: { id: req.params.id as string },
+      data: { notes: 'REFILL_REQUESTED' }
+    })
+    res.json({ success: true })
+  } catch (e) {
+    res.status(500).json({ error: 'Failed to request refill' })
+  }
+})
+
+// GET /api/clinical/patient/dashboard
+router.get('/patient/dashboard', requireAuth, requireRole(['PATIENT', 'ADMIN']), async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const patientProfile = await prisma.patientProfile.findUnique({
+      where: { userId: req.user!.id },
+      include: {
+        appointments: {
+          include: { doctor: { include: { user: { select: { firstName: true, lastName: true } } } } },
+          where: { status: { in: ['SCHEDULED', 'IN_PROGRESS'] } },
+          orderBy: { scheduledAt: 'asc' },
+          take: 3
+        },
+        labReports: { orderBy: { datePerformed: 'desc' }, take: 4 },
+        prescriptions: { where: { isActive: true }, take: 3 }
+      }
+    })
+
+    if (!patientProfile) { res.status(404).json({ error: 'Patient profile not found' }); return }
+
+    // Find the most recent Vitals log
+    const vitalsLog = patientProfile.labReports.find(l => l.category === 'VITALS')
+    let currentVitals = { hr: '72', bp: '120/80', spo2: '98', temp: '98.6' }
+    if (vitalsLog && vitalsLog.results) {
+      try { currentVitals = JSON.parse(vitalsLog.results) } catch (e) {}
+    }
+
+    const dob = patientProfile.dateOfBirth
+    const age = dob ? Math.floor((Date.now() - dob.getTime()) / 31557600000) : null
+
+    res.json({
+      vitals: [
+        { label: 'Heart Rate', value: currentVitals.hr || '72', unit: 'bpm', status: 'normal', icon: 'heart' },
+        { label: 'Blood Pressure', value: currentVitals.bp || '120/80', unit: 'mmHg', status: 'normal', icon: 'activity' },
+        { label: 'SpO2', value: currentVitals.spo2 || '98', unit: '%', status: 'normal', icon: 'droplets' },
+        { label: 'Temperature', value: currentVitals.temp || '98.6', unit: '°F', status: 'normal', icon: 'thermometer' }
+      ],
+      appointments: patientProfile.appointments.map(a => ({
+        id: a.id,
+        doctor: `Dr. ${a.doctor.user.firstName} ${a.doctor.user.lastName}`,
+        specialty: a.doctor.specialty,
+        date: a.scheduledAt.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }),
+        time: a.scheduledAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        status: a.status,
+        location: a.location || 'Main Clinic, Room 204'
+      })),
+      labs: patientProfile.labReports.filter(l => l.category !== 'VITALS').map(l => ({
+        id: l.id,
+        name: l.reportName,
+        date: l.datePerformed.toLocaleDateString(),
+        status: l.status,
+        category: l.category || 'General'
+      })),
+      prescriptions: patientProfile.prescriptions.map(p => ({
+        id: p.id,
+        name: p.medicationName,
+        dosage: p.dosage,
+        frequency: p.frequency,
+        refillRequested: p.notes === 'REFILL_REQUESTED'
+      })),
+      profile: {
+        age: age,
+        bloodType: patientProfile.bloodType,
+        allergies: patientProfile.allergies,
+        medicalHistory: patientProfile.medicalHistory
+      }
+    })
+  } catch (e) {
+    console.error(e)
+    res.status(500).json({ error: 'Failed to fetch patient dashboard' })
+  }
+})
+
+export default router

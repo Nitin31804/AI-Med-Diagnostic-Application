@@ -5,6 +5,9 @@ import dotenv from 'dotenv'
 import authRoutes from './routes/auth'
 import clinicalRoutes from './routes/clinical'
 import aiRoutes from './routes/ai'
+import adminRoutes from './routes/admin'
+import notificationRoutes from './routes/notifications'
+import { startCronJobs } from './cron/appointmentReminders'
 
 dotenv.config()
 
@@ -12,7 +15,7 @@ const app = express()
 const PORT = process.env.PORT || 3001
 
 app.use(cors({
-  origin: process.env.FRONTEND_URL || 'http://localhost:3000',
+  origin: true,
   credentials: true,
 }))
 app.use(express.json())
@@ -25,7 +28,10 @@ app.get('/health', (_req, res) => {
 app.use('/api/auth', authRoutes)
 app.use('/api/clinical', clinicalRoutes)
 app.use('/api/ai', aiRoutes)
+app.use('/api/admin', adminRoutes)
+app.use('/api/notifications', notificationRoutes)
 
 app.listen(PORT, () => {
   console.log(`🏥 AetherMed Pro Backend running on http://localhost:${PORT}`)
+  startCronJobs()
 })
