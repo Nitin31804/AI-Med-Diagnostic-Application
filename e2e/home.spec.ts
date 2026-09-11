@@ -1,17 +1,18 @@
 import { test, expect } from "@playwright/test";
 
-test("has title", async ({ page }) => {
-  await page.goto("/");
-  await expect(page).toHaveTitle(/Medical/);
+test("login page loads successfully", async ({ page }) => {
+  // The app redirects / to /login, so go directly to /login
+  await page.goto("/login");
+  // Wait for the page to be fully loaded
+  await page.waitForLoadState("networkidle");
+  // Check the page title
+  await expect(page).toHaveTitle(/AetherMed/);
 });
 
-test("can navigate to login", async ({ page }) => {
-  await page.goto("/");
-  // Adjust this based on actual UI if a login link exists
-  // const loginLink = page.getByRole("link", { name: /login/i });
-  // if (await loginLink.isVisible()) {
-  //   await loginLink.click();
-  //   await expect(page).toHaveURL(/.*login/);
-  // }
+test("login page has email and password fields", async ({ page }) => {
+  await page.goto("/login");
+  await page.waitForLoadState("networkidle");
+  // Verify the login form exists
+  await expect(page.locator("input[type='email'], input[name*='email'], input[placeholder*='email' i]").first()).toBeVisible({ timeout: 10000 });
+  await expect(page.locator("input[type='password']").first()).toBeVisible({ timeout: 10000 });
 });
-
