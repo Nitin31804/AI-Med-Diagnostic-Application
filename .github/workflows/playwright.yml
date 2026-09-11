@@ -17,7 +17,7 @@ jobs:
       run: npm install --legacy-peer-deps
     - name: Install Playwright Browsers
       run: npx playwright install --with-deps chromium
-    - name: Build app
+    - name: Build Next.js app
       run: npm run build
     - name: Run Playwright tests
       run: npm run test
@@ -27,4 +27,3 @@ jobs:
         name: playwright-report
         path: playwright-report/
         retention-days: 30
-

@@ -8,7 +8,7 @@ export default defineConfig({
   workers: process.env.CI ? 1 : undefined,
   reporter: "html",
   use: {
-    baseURL: "http://localhost:4000",
+    baseURL: "http://localhost:3000",
     trace: "on-first-retry",
   },
   projects: [
@@ -18,10 +18,11 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: process.env.CI ? "npm run build && npm start -- -p 4000" : "npm run dev",
-    url: "http://localhost:4000",
+    // In CI the app is pre-built by a prior step, so just start it
+    // In local dev, run the dev server
+    command: process.env.CI ? "npm start" : "npm run dev",
+    url: "http://localhost:3000",
     reuseExistingServer: !process.env.CI,
     timeout: 120 * 1000,
   },
 });
-
