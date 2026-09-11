@@ -74,7 +74,7 @@ router.get('/doctors', requireAuth, async (req: AuthRequest, res: Response): Pro
       name: `Dr. ${d.user.firstName} ${d.user.lastName}`,
       specialty: d.specialty
     })))
-  } catch (e) {
+  } catch {
     res.status(500).json({ error: 'Failed to fetch doctors' })
   }
 })
@@ -125,7 +125,7 @@ router.post('/patient/vitals', requireAuth, requireRole(['PATIENT']), async (req
       }
     })
     res.json({ success: true })
-  } catch (e) {
+  } catch {
     res.status(500).json({ error: 'Failed to log vitals' })
   }
 })
@@ -138,7 +138,7 @@ router.post('/patient/prescriptions/:id/refill', requireAuth, requireRole(['PATI
       data: { notes: 'REFILL_REQUESTED' }
     })
     res.json({ success: true })
-  } catch (e) {
+  } catch {
     res.status(500).json({ error: 'Failed to request refill' })
   }
 })
@@ -166,7 +166,7 @@ router.get('/patient/dashboard', requireAuth, requireRole(['PATIENT', 'ADMIN']),
     const vitalsLog = patientProfile.labReports.find(l => l.category === 'VITALS')
     let currentVitals = { hr: '72', bp: '120/80', spo2: '98', temp: '98.6' }
     if (vitalsLog && vitalsLog.results) {
-      try { currentVitals = JSON.parse(vitalsLog.results) } catch (e) {}
+      try { currentVitals = JSON.parse(vitalsLog.results) } catch {}
     }
 
     const dob = patientProfile.dateOfBirth

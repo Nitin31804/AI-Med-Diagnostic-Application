@@ -12,7 +12,7 @@ export const requireAuth = (req: AuthRequest, res: Response, next: NextFunction)
     return
   }
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET || 'secret') as any
+    const decoded = jwt.verify(token, process.env.JWT_SECRET || 'secret') as { id: string; email: string; role: string }
     req.user = decoded
     next()
   } catch {

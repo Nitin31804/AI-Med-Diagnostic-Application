@@ -23,7 +23,7 @@ async function callOllama(prompt: string): Promise<string> {
     const err = await response.text()
     throw new Error(`Ollama API error: ${err}`)
   }
-  const data = await response.json() as any
+  const data = await response.json() as { response?: string }
   return data.response || ''
 }
 
@@ -75,8 +75,8 @@ REAL PATIENT DATA TO ANALYZE NOW:
     let rawText = '';
     try {
       rawText = await callOllama(prompt)
-    } catch (e: any) {
-      console.log("Ollama not ready or download interrupted, falling back to mock. Error:", e.message);
+    } catch (e: unknown) {
+      console.log("Ollama not ready or download interrupted, falling back to mock. Error:", (e as Error).message);
       throw new Error("Ollama not ready");
     }
     
@@ -91,14 +91,14 @@ REAL PATIENT DATA TO ANALYZE NOW:
     let result;
     try {
       result = JSON.parse(jsonMatch[0])
-    } catch (e: any) {
-      console.log("JSON Parse Error:", e.message, "\nExtracted string:", jsonMatch[0]);
+    } catch (e: unknown) {
+      console.log("JSON Parse Error:", (e as Error).message, "\nExtracted string:", jsonMatch[0]);
       throw e;
     }
     
     res.json({ success: true, data: result })
-  } catch (error: any) {
-    console.log('Failsafe activated: Returning dynamic mock response. Original error:', error.message);
+  } catch (error: unknown) {
+    console.log('Failsafe activated: Returning dynamic mock response. Original error:', (error as Error).message);
     // Graceful fallback to a successful mock so the user can see the UI working
     const lowerSymptom = (req.body.chiefComplaint || '').toLowerCase()
     
@@ -170,7 +170,7 @@ Write concise, professional SOAP-format clinical notes (Subjective, Objective, A
 
     const notes = await callOllama(prompt)
     res.json({ success: true, notes })
-  } catch (error: any) {
+  } catch {
     console.log('Failsafe activated: Returning mock clinical notes.');
     res.json({ success: true, notes: "Subjective: Patient reports symptoms corresponding to primary complaint.\nObjective: Vitals are stable. Patient appears in mild distress.\nAssessment: Symptoms are consistent with initial triage diagnosis.\nPlan: Recommend rest, hydration, and over-the-counter symptom management. Monitor for next 48 hours." })
   }

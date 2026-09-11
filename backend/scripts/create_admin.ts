@@ -15,7 +15,7 @@ async function main() {
 
   const passwordHash = await bcrypt.hash(password, 10)
   
-  const newAdmin = await prisma.user.create({
+  await prisma.user.create({
     data: {
       email,
       passwordHash,
