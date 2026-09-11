@@ -9,11 +9,11 @@ import { Heart, LogOut, Users, Activity, Shield, Calendar, TestTube, Pill } from
 export default function AdminDashboard() {
   const router = useRouter()
   const { user, logout, isLoading, hydrate } = useAuthStore()
-  const [data, setData] = useState<Record<string, unknown> | null>(null)
+  const [data, setData] = useState<any>(null)
   const [loading, setLoading] = useState(true)
   const [activeNav, setActiveNav] = useState("overview")
   
-  const [selectedUser, setSelectedUser] = useState<Record<string, unknown> | null>(null)
+  const [selectedUser, setSelectedUser] = useState<any>(null)
   const [detailsLoading, setDetailsLoading] = useState(false)
 
   const fetchUserDetails = async (id: string) => {
@@ -173,7 +173,7 @@ export default function AdminDashboard() {
                       </tr>
                     </thead>
                     <tbody>
-                      {users.map((u: Record<string, unknown>, i: number) => (
+                      {users.map((u: any, i: number) => (
                         <tr key={i} style={{borderBottom: "1px solid var(--gray-200)", transition: "background 0.2s"}}>
                           <td style={{padding: "16px 24px", fontSize: "14px", fontWeight: 600, color: "var(--text-primary)"}}>{u.firstName} {u.lastName}</td>
                           <td style={{padding: "16px 24px", fontSize: "14px", color: "var(--text-secondary)"}}>{u.email}</td>
