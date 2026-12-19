@@ -18,7 +18,7 @@
 ## Features
 
 - **Multi-Role Authentication** — Separate dashboards for Patients, Doctors, and Admins (public signup restricted to `PATIENT`)
-- **AI Triage Insights** — Powered by local Ollama (`llama3.2:1b`) with an explicitly labeled rule-based fallback when unavailable
+- **AI Triage Insights** — Google Gemini (`gemini-3.5-flash-lite`) via `GEMINI_API_KEY`, falling back to local Ollama (`llama3.2:1b`) and an explicitly labeled rule-based fallback
 - **Security Hardening** — Mandatory production `JWT_SECRET`, strict CORS allowlist, per-IP rate limiting, security headers, ownership checks on refills, and safe user projections (no `passwordHash` leaks)
 - **PII Anonymization** — Strips Emails, Phone Numbers, SSNs and DOBs before any AI call
 - **Appointment Management** — Full CRUD for scheduling and managing clinical appointments
@@ -33,7 +33,7 @@
 |---|---|
 | Framework | Next.js 16 (App Router) |
 | Language | TypeScript |
-| AI Integration | Local Ollama (`llama3.2:1b`) + labeled fallback |
+| AI Integration | Google Gemini (`gemini-3.5-flash-lite`) → Ollama → labeled fallback |
 | Styling | Tailwind CSS |
 | Testing | Playwright (E2E) |
 | CI/CD | GitHub Actions |

@@ -25,6 +25,8 @@ export const ALLOWED_ORIGINS = (
   .map((o) => o.trim())
   .filter(Boolean)
 
+export const GEMINI_API_KEY = process.env.GEMINI_API_KEY?.trim() || ''
+export const GEMINI_MODEL = process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite'
 export const OLLAMA_URL = process.env.OLLAMA_URL || 'http://127.0.0.1:11434/api/generate'
 export const OLLAMA_MODEL = process.env.OLLAMA_MODEL || 'llama3.2:1b'
 

@@ -268,7 +268,7 @@ export default function DoctorWorkspace() {
                         <div className="spinner" style={{borderTopColor:"var(--accent)"}}/>
                         <div>
                           <div style={{color:"white", fontWeight:600}}>AI Triage Analyzing Symptoms</div>
-                          <div style={{color:"rgba(255,255,255,0.5)", fontSize:"12px", marginTop:"2px"}}>Processing clinical data via local Ollama triage engine...</div>
+                          <div style={{color:"rgba(255,255,255,0.5)", fontSize:"12px", marginTop:"2px"}}>Processing clinical data via AI triage engine...</div>
                         </div>
                       </div>
                     </div>
@@ -282,8 +282,10 @@ export default function DoctorWorkspace() {
                           <div className="ai-panel-title">AI Clinical Triage Analysis</div>
                           <div className="ai-panel-subtitle">
                             {aiResult.source === "fallback"
-                              ? "Rule-based fallback (local AI unavailable)"
-                              : "Powered by local Ollama triage model"}
+                              ? "Rule-based fallback (AI unavailable)"
+                              : aiResult.source === "gemini"
+                                ? "Powered by Google Gemini"
+                                : "Powered by local Ollama triage model"}
                           </div>
                         </div>
                       </div>

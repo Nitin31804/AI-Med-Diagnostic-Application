@@ -1,5 +1,5 @@
 import { Router, Response } from 'express'
-import { OLLAMA_MODEL, OLLAMA_URL } from '../config'
+import { GEMINI_API_KEY, GEMINI_MODEL, OLLAMA_MODEL, OLLAMA_URL } from '../config'
 import { requireAuth, AuthRequest } from '../middleware/auth'
 
 const router = Router()
@@ -10,6 +10,32 @@ function sanitizePromptField(value: unknown, maxLen: number): string {
     .replace(/[<>]/g, '')
     .trim()
     .slice(0, maxLen)
+}
+
+async function callGemini(prompt: string, expectJson: boolean): Promise<string> {
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(GEMINI_MODEL)}:generateContent`
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': GEMINI_API_KEY,
+    },
+    body: JSON.stringify({
+      contents: [{ role: 'user', parts: [{ text: prompt }] }],
+      generationConfig: {
+        temperature: 0.1,
+        ...(expectJson ? { responseMimeType: 'application/json' } : {}),
+      },
+    }),
+    signal: AbortSignal.timeout(15_000),
+  })
+  if (!response.ok) {
+    throw new Error(`Gemini returned HTTP ${response.status}`)
+  }
+  const data = (await response.json()) as {
+    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>
+  }
+  return data.candidates?.[0]?.content?.parts?.[0]?.text || ''
 }
 
 async function callOllama(prompt: string): Promise<string> {
@@ -32,10 +58,27 @@ async function callOllama(prompt: string): Promise<string> {
   return data.response || ''
 }
 
+async function runLlm(
+  prompt: string,
+  expectJson: boolean
+): Promise<{ text: string; source: 'gemini' | 'ollama'; model: string }> {
+  if (GEMINI_API_KEY) {
+    try {
+      const text = await callGemini(prompt, expectJson)
+      if (text.trim()) return { text, source: 'gemini', model: GEMINI_MODEL }
+    } catch (e: unknown) {
+      console.warn('[ai] Gemini unavailable, trying Ollama:', e instanceof Error ? e.message : 'error')
+    }
+  }
+  const text = await callOllama(prompt)
+  if (!text.trim()) throw new Error('Empty response from Ollama')
+  return { text, source: 'ollama', model: OLLAMA_MODEL }
+}
+
 const BASE_DISCLAIMER =
   'This is NOT a medical diagnosis or prescription. Always consult a licensed physician or call local emergency services for urgent symptoms.'
 
-// POST /api/ai/analyze — Symptom triage using local Ollama with explicit rule-based fallback
+// POST /api/ai/analyze — Symptom triage via Gemini API -> local Ollama -> explicit rule-based fallback
 router.post('/analyze', requireAuth, async (req: AuthRequest, res: Response): Promise<void> => {
   const chiefComplaint = sanitizePromptField(req.body?.chiefComplaint, 300)
   if (!chiefComplaint) {
@@ -92,16 +135,16 @@ Respond ONLY with valid JSON matching this schema:
 </patient_data>`
 
   try {
-    const rawText = await callOllama(prompt)
+    const { text: rawText, source, model } = await runLlm(prompt, true)
     const jsonMatch = rawText.match(/\{[\s\S]*\}/)
     if (!jsonMatch) {
-      throw new Error('Invalid JSON structure from Ollama')
+      throw new Error('Invalid JSON structure from LLM')
     }
     const result = JSON.parse(jsonMatch[0])
     res.json({
       success: true,
-      source: 'ollama',
-      model: OLLAMA_MODEL,
+      source,
+      model,
       data: {
         ...result,
         safetyDisclaimer: result.safetyDisclaimer || BASE_DISCLAIMER,
@@ -174,13 +217,13 @@ Respond ONLY with valid JSON matching this schema:
     res.json({
       success: true,
       source: 'fallback',
-      fallbackReason: 'Local AI model unavailable; returning conservative rule-based guidance.',
+      fallbackReason: 'AI service unavailable; returning conservative rule-based guidance.',
       data: fallbackResponse,
     })
   }
 })
 
-// POST /api/ai/notes — Auto-generate SOAP clinical notes using local Ollama with explicit fallback
+// POST /api/ai/notes — Auto-generate SOAP clinical notes via Gemini API -> local Ollama -> explicit fallback
 router.post('/notes', requireAuth, async (req: AuthRequest, res: Response): Promise<void> => {
   const patientName = sanitizePromptField(req.body?.patientName, 80) || 'Patient'
   const symptoms = sanitizePromptField(req.body?.symptoms, 300)
@@ -198,14 +241,14 @@ Vitals: ${vitals}
 </encounter_data>`
 
   try {
-    const notes = await callOllama(prompt)
-    res.json({ success: true, source: 'ollama', model: OLLAMA_MODEL, notes })
+    const { text: notes, source, model } = await runLlm(prompt, false)
+    res.json({ success: true, source, model, notes })
   } catch (error: unknown) {
     console.warn('[ai/notes] fallback activated:', error instanceof Error ? error.message : 'unavailable')
     res.json({
       success: true,
       source: 'fallback',
-      fallbackReason: 'Local AI model unavailable; returning template SOAP note.',
+      fallbackReason: 'AI service unavailable; returning template SOAP note.',
       notes:
         'Subjective: Patient reports symptoms corresponding to primary complaint.\nObjective: Vitals to be confirmed in clinic.\nAssessment: Preliminary triage review pending physician evaluation.\nPlan: Clinician to review history, confirm vitals, and determine follow-up care.',
     })
