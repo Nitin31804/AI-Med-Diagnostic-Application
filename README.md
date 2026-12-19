@@ -17,8 +17,9 @@
 
 ## Features
 
-- **Multi-Role Authentication** — Separate dashboards for Patients, Doctors, and Admins
-- **AI Diagnostic Insights** — Powered by Google Gemini for preliminary symptom analysis
+- **Multi-Role Authentication** — Separate dashboards for Patients, Doctors, and Admins (public signup restricted to `PATIENT`)
+- **AI Triage Insights** — Powered by local Ollama (`llama3.2:1b`) with an explicitly labeled rule-based fallback when unavailable
+- **Security Hardening** — Mandatory production `JWT_SECRET`, strict CORS allowlist, per-IP rate limiting, security headers, ownership checks on refills, and safe user projections (no `passwordHash` leaks)
 - **PII Anonymization** — Strips Emails, Phone Numbers, SSNs and DOBs before any AI call
 - **Appointment Management** — Full CRUD for scheduling and managing clinical appointments
 - **Automated E2E Tests** — Playwright test suite runs on every GitHub push via CI/CD
@@ -32,7 +33,7 @@
 |---|---|
 | Framework | Next.js 16 (App Router) |
 | Language | TypeScript |
-| AI Integration | Google Gemini / Ollama |
+| AI Integration | Local Ollama (`llama3.2:1b`) + labeled fallback |
 | Styling | Tailwind CSS |
 | Testing | Playwright (E2E) |
 | CI/CD | GitHub Actions |
@@ -46,14 +47,20 @@
 git clone https://github.com/Nitin31804/AI-Med-Diagnostic-Application.git
 cd AI-Med-Diagnostic-Application
 
-# Install dependencies
-npm install --legacy-peer-deps
+# Copy environment templates
+cp .env.example .env.local
+cp backend/.env.example backend/.env
 
-# Start the development server
-npm run dev
+# Install frontend & backend dependencies
+npm install --legacy-peer-deps
+npm --prefix backend ci
+npx --prefix backend prisma generate
+
+# Start both frontend (:4000) and backend (:3001)
+npm run dev:all
 ```
 
-Open [http://localhost:4000](http://localhost:4000)
+Open [http://localhost:4000](http://localhost:4000) (API runs at [http://localhost:3001](http://localhost:3001)).
 
 ## Running E2E Tests
 

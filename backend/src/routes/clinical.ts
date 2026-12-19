@@ -14,6 +14,16 @@ function safeParseStringArray(raw: string | null | undefined): string[] {
   }
 }
 
+function parseVitals(raw: string | null | undefined) {
+  if (!raw) return null
+  try {
+    const parsed = JSON.parse(raw)
+    return parsed && typeof parsed === 'object' ? parsed : null
+  } catch {
+    return null
+  }
+}
+
 // GET /api/clinical/doctor/queue
 router.get('/doctor/queue', requireAuth, requireRole(['DOCTOR', 'ADMIN']), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
@@ -28,16 +38,19 @@ router.get('/doctor/queue', requireAuth, requireRole(['DOCTOR', 'ADMIN']), async
             user: { select: { firstName: true, lastName: true, email: true } },
             diagnoses: { orderBy: { createdAt: 'desc' }, take: 1 },
             prescriptions: { where: { isActive: true }, orderBy: { createdAt: 'desc' } },
-            labReports: { orderBy: { datePerformed: 'desc' }, take: 3 }
-          }
-        }
+            labReports: { orderBy: { datePerformed: 'desc' }, take: 10 },
+          },
+        },
       },
-      orderBy: { scheduledAt: 'asc' }
+      orderBy: { scheduledAt: 'asc' },
     })
 
     const queue = appointments.map(appt => {
       const patient = appt.patient
       const latestDiagnosis = patient.diagnoses[0]
+      const latestVitalsLog = patient.labReports.find(l => l.category === 'VITALS')
+      const parsedVitals = parseVitals(latestVitalsLog?.results)
+      const realLabs = patient.labReports.filter(l => l.category !== 'VITALS').slice(0, 3)
       const dob = patient.dateOfBirth
       const age = dob ? Math.floor((Date.now() - dob.getTime()) / 31557600000) : null
 
@@ -51,7 +64,13 @@ router.get('/doctor/queue', requireAuth, requireRole(['DOCTOR', 'ADMIN']), async
         time: appt.scheduledAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         status: appt.status,
         reason: appt.reason || 'General Consultation',
-        vitals: { hr: '72 bpm', bp: '120/80 mmHg', temp: '98.6°F', spo2: '98%', weight: '70 kg' },
+        vitals: {
+          hr: parsedVitals?.hr ? `${parsedVitals.hr} bpm` : 'Not recorded',
+          bp: parsedVitals?.bp ? `${parsedVitals.bp} mmHg` : 'Not recorded',
+          temp: parsedVitals?.temp ? `${parsedVitals.temp}°F` : 'Not recorded',
+          spo2: parsedVitals?.spo2 ? `${parsedVitals.spo2}%` : 'Not recorded',
+          weight: parsedVitals?.weight ? `${parsedVitals.weight} kg` : 'Not recorded',
+        },
         triage: {
           chiefComplaint: latestDiagnosis?.chiefComplaint || 'No complaint on record',
           severity: latestDiagnosis?.severity || 1,
@@ -61,7 +80,7 @@ router.get('/doctor/queue', requireAuth, requireRole(['DOCTOR', 'ADMIN']), async
         },
         notes: latestDiagnosis?.doctorNotes || '',
         prescriptions: patient.prescriptions.map(p => ({ id: p.id, name: p.medicationName, dosage: p.dosage, frequency: p.frequency })),
-        labs: patient.labReports.map(l => ({ id: l.id, name: l.reportName, date: l.datePerformed.toLocaleDateString(), status: l.status }))
+        labs: realLabs.map(l => ({ id: l.id, name: l.reportName, date: l.datePerformed.toLocaleDateString(), status: l.status })),
       }
     })
 
@@ -184,19 +203,19 @@ router.get('/patient/dashboard', requireAuth, requireRole(['PATIENT', 'ADMIN']),
           orderBy: { scheduledAt: 'asc' },
           take: 3
         },
-        labReports: { orderBy: { datePerformed: 'desc' }, take: 4 },
+        labReports: { where: { NOT: { category: 'VITALS' } }, orderBy: { datePerformed: 'desc' }, take: 4 },
         prescriptions: { where: { isActive: true }, take: 3 }
       }
     })
 
     if (!patientProfile) { res.status(404).json({ error: 'Patient profile not found' }); return }
 
-    // Find the most recent Vitals log
-    const vitalsLog = patientProfile.labReports.find(l => l.category === 'VITALS')
-    let currentVitals = { hr: '72', bp: '120/80', spo2: '98', temp: '98.6' }
-    if (vitalsLog && vitalsLog.results) {
-      try { currentVitals = JSON.parse(vitalsLog.results) } catch {}
-    }
+    // Fetch the most recent Vitals log separately so daily vitals never crowd out real lab reports
+    const vitalsLog = await prisma.labReport.findFirst({
+      where: { patientId: patientProfile.id, category: 'VITALS' },
+      orderBy: { datePerformed: 'desc' },
+    })
+    const currentVitals = parseVitals(vitalsLog?.results) || { hr: '72', bp: '120/80', spo2: '98', temp: '98.6' }
 
     const dob = patientProfile.dateOfBirth
     const age = dob ? Math.floor((Date.now() - dob.getTime()) / 31557600000) : null

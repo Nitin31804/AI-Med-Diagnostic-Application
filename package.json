@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "dev:all": "concurrently \"npm run dev\" \"cd backend && set PORT=4001&& npm run dev\"",
+    "dev:all": "concurrently \"npm run dev\" \"npm --prefix backend run dev\"",
     "test": "playwright test"
   },
   "dependencies": {
