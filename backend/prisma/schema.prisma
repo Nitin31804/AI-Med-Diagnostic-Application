@@ -48,6 +48,7 @@ model PatientProfile {
   diagnoses     Diagnosis[]
   prescriptions Prescription[]
   labReports    LabReport[]
+  vitalSigns    VitalSign[]
 }
 
 model DoctorProfile {
@@ -172,4 +173,16 @@ model Notification {
   type      String   @default("INFO")
   isRead    Boolean  @default(false)
   createdAt DateTime @default(now())
+}
+
+model VitalSign {
+  id         String         @id @default(cuid())
+  patientId  String
+  patient    PatientProfile @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  hr         String?
+  bp         String?
+  spo2       String?
+  temp       String?
+  weight     String?
+  recordedAt DateTime       @default(now())
 }

@@ -1,4 +1,5 @@
 import { Router, Response } from 'express'
+import { logAudit } from '../audit'
 import { prisma } from '../db'
 import { requireAuth, requireRole, AuthRequest } from '../middleware/auth'
 
@@ -14,14 +15,9 @@ function safeParseStringArray(raw: string | null | undefined): string[] {
   }
 }
 
-function parseVitals(raw: string | null | undefined) {
-  if (!raw) return null
-  try {
-    const parsed = JSON.parse(raw)
-    return parsed && typeof parsed === 'object' ? parsed : null
-  } catch {
-    return null
-  }
+function sanitizeVital(val: unknown): string | null {
+  const s = String(val ?? '').trim().slice(0, 32)
+  return s || null
 }
 
 // GET /api/clinical/doctor/queue
@@ -38,7 +34,8 @@ router.get('/doctor/queue', requireAuth, requireRole(['DOCTOR', 'ADMIN']), async
             user: { select: { firstName: true, lastName: true, email: true } },
             diagnoses: { orderBy: { createdAt: 'desc' }, take: 1 },
             prescriptions: { where: { isActive: true }, orderBy: { createdAt: 'desc' } },
-            labReports: { orderBy: { datePerformed: 'desc' }, take: 10 },
+            labReports: { orderBy: { datePerformed: 'desc' }, take: 3 },
+            vitalSigns: { orderBy: { recordedAt: 'desc' }, take: 1 },
           },
         },
       },
@@ -48,9 +45,7 @@ router.get('/doctor/queue', requireAuth, requireRole(['DOCTOR', 'ADMIN']), async
     const queue = appointments.map(appt => {
       const patient = appt.patient
       const latestDiagnosis = patient.diagnoses[0]
-      const latestVitalsLog = patient.labReports.find(l => l.category === 'VITALS')
-      const parsedVitals = parseVitals(latestVitalsLog?.results)
-      const realLabs = patient.labReports.filter(l => l.category !== 'VITALS').slice(0, 3)
+      const latestVitals = patient.vitalSigns[0]
       const dob = patient.dateOfBirth
       const age = dob ? Math.floor((Date.now() - dob.getTime()) / 31557600000) : null
 
@@ -65,11 +60,11 @@ router.get('/doctor/queue', requireAuth, requireRole(['DOCTOR', 'ADMIN']), async
         status: appt.status,
         reason: appt.reason || 'General Consultation',
         vitals: {
-          hr: parsedVitals?.hr ? `${parsedVitals.hr} bpm` : 'Not recorded',
-          bp: parsedVitals?.bp ? `${parsedVitals.bp} mmHg` : 'Not recorded',
-          temp: parsedVitals?.temp ? `${parsedVitals.temp}°F` : 'Not recorded',
-          spo2: parsedVitals?.spo2 ? `${parsedVitals.spo2}%` : 'Not recorded',
-          weight: parsedVitals?.weight ? `${parsedVitals.weight} kg` : 'Not recorded',
+          hr: latestVitals?.hr ? `${latestVitals.hr} bpm` : 'Not recorded',
+          bp: latestVitals?.bp ? `${latestVitals.bp} mmHg` : 'Not recorded',
+          temp: latestVitals?.temp ? `${latestVitals.temp}°F` : 'Not recorded',
+          spo2: latestVitals?.spo2 ? `${latestVitals.spo2}%` : 'Not recorded',
+          weight: latestVitals?.weight ? `${latestVitals.weight} kg` : 'Not recorded',
         },
         triage: {
           chiefComplaint: latestDiagnosis?.chiefComplaint || 'No complaint on record',
@@ -80,7 +75,7 @@ router.get('/doctor/queue', requireAuth, requireRole(['DOCTOR', 'ADMIN']), async
         },
         notes: latestDiagnosis?.doctorNotes || '',
         prescriptions: patient.prescriptions.map(p => ({ id: p.id, name: p.medicationName, dosage: p.dosage, frequency: p.frequency })),
-        labs: realLabs.map(l => ({ id: l.id, name: l.reportName, date: l.datePerformed.toLocaleDateString(), status: l.status })),
+        labs: patient.labReports.map(l => ({ id: l.id, name: l.reportName, date: l.datePerformed.toLocaleDateString(), status: l.status })),
       }
     })
 
@@ -115,10 +110,14 @@ router.post('/patient/appointments', requireAuth, requireRole(['PATIENT']), asyn
     
     const { doctorId, date, time, reason } = req.body
 
-    // Convert date + time to ISO DateTime and reject invalid values
+    // Convert date + time to ISO DateTime and reject invalid or past dates
     const scheduledAt = new Date(`${String(date || '')}T${String(time || '')}:00`)
     if (!doctorId || Number.isNaN(scheduledAt.getTime())) {
       res.status(400).json({ error: 'Valid doctorId, date, and time are required' })
+      return
+    }
+    if (scheduledAt.getTime() < Date.now() - 60_000) {
+      res.status(400).json({ error: 'Appointment date and time must be in the future' })
       return
     }
     
@@ -132,6 +131,7 @@ router.post('/patient/appointments', requireAuth, requireRole(['PATIENT']), asyn
         location: 'Main Clinic'
       }
     })
+    await logAudit(req, req.user!.id, 'BOOK_APPOINTMENT', `appointment:${appt.id}`, { doctorId })
     res.json({ success: true, appointment: appt })
   } catch (e) {
     console.error(e)
@@ -145,18 +145,19 @@ router.post('/patient/vitals', requireAuth, requireRole(['PATIENT']), async (req
     const patientProfile = await prisma.patientProfile.findUnique({ where: { userId: req.user!.id } })
     if (!patientProfile) { res.status(404).json({ error: 'Patient profile not found' }); return }
     
-    // Save vitals safely by storing them as a "VITALS" category LabReport to avoid schema changes
-    await prisma.labReport.create({
+    // Store vitals in the dedicated VitalSign table (keeps LabReport clean)
+    const vital = await prisma.vitalSign.create({
       data: {
         patientId: patientProfile.id,
-        reportName: 'Daily Vitals Log',
-        category: 'VITALS',
-        datePerformed: new Date(),
-        status: 'NORMAL',
-        results: JSON.stringify(req.body)
-      }
+        hr: sanitizeVital(req.body?.hr),
+        bp: sanitizeVital(req.body?.bp),
+        spo2: sanitizeVital(req.body?.spo2),
+        temp: sanitizeVital(req.body?.temp),
+        weight: sanitizeVital(req.body?.weight),
+      },
     })
-    res.json({ success: true })
+    await logAudit(req, req.user!.id, 'LOG_VITALS', `vitalSign:${vital.id}`)
+    res.json({ success: true, vital })
   } catch {
     res.status(500).json({ error: 'Failed to log vitals' })
   }
@@ -185,6 +186,7 @@ router.post('/patient/prescriptions/:id/refill', requireAuth, requireRole(['PATI
       where: { id: existing.id },
       data: { notes: 'REFILL_REQUESTED' },
     })
+    await logAudit(req, req.user!.id, 'REQUEST_REFILL', `prescription:${existing.id}`)
     res.json({ success: true })
   } catch {
     res.status(500).json({ error: 'Failed to request refill' })
@@ -203,19 +205,15 @@ router.get('/patient/dashboard', requireAuth, requireRole(['PATIENT', 'ADMIN']),
           orderBy: { scheduledAt: 'asc' },
           take: 3
         },
-        labReports: { where: { NOT: { category: 'VITALS' } }, orderBy: { datePerformed: 'desc' }, take: 4 },
+        labReports: { orderBy: { datePerformed: 'desc' }, take: 4 },
+        vitalSigns: { orderBy: { recordedAt: 'desc' }, take: 1 },
         prescriptions: { where: { isActive: true }, take: 3 }
       }
     })
 
     if (!patientProfile) { res.status(404).json({ error: 'Patient profile not found' }); return }
 
-    // Fetch the most recent Vitals log separately so daily vitals never crowd out real lab reports
-    const vitalsLog = await prisma.labReport.findFirst({
-      where: { patientId: patientProfile.id, category: 'VITALS' },
-      orderBy: { datePerformed: 'desc' },
-    })
-    const currentVitals = parseVitals(vitalsLog?.results) || { hr: '72', bp: '120/80', spo2: '98', temp: '98.6' }
+    const currentVitals = patientProfile.vitalSigns[0] || { hr: null, bp: null, spo2: null, temp: null }
 
     const dob = patientProfile.dateOfBirth
     const age = dob ? Math.floor((Date.now() - dob.getTime()) / 31557600000) : null
@@ -236,7 +234,7 @@ router.get('/patient/dashboard', requireAuth, requireRole(['PATIENT', 'ADMIN']),
         status: a.status,
         location: a.location || 'Main Clinic, Room 204'
       })),
-      labs: patientProfile.labReports.filter(l => l.category !== 'VITALS').map(l => ({
+      labs: patientProfile.labReports.map(l => ({
         id: l.id,
         name: l.reportName,
         date: l.datePerformed.toLocaleDateString(),

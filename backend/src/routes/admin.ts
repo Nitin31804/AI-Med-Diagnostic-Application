@@ -1,4 +1,5 @@
 import { Router, Response } from 'express'
+import { logAudit } from '../audit'
 import { prisma } from '../db'
 import { requireAuth, requireRole, AuthRequest } from '../middleware/auth'
 
@@ -99,6 +100,7 @@ router.get('/users/:id/details', requireAuth, requireRole(['ADMIN']), async (req
       return
     }
 
+    await logAudit(req, req.user!.id, 'ADMIN_VIEW_USER', `user:${user.id}`)
     res.json({ success: true, data: user })
   } catch (e) {
     console.error('[admin/user-details] failed:', e instanceof Error ? e.message : 'unknown error')

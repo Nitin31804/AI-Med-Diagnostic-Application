@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express'
 import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
 import { buildAuthCookieOptions, JWT_SECRET } from '../config'
+import { logAudit } from '../audit'
 import { prisma } from '../db'
 import { requireAuth, AuthRequest } from '../middleware/auth'
 
@@ -54,6 +55,7 @@ router.post('/register', async (req: Request, res: Response): Promise<void> => {
       JWT_SECRET,
       { expiresIn: '7d' }
     )
+    await logAudit(req, user.id, 'REGISTER', `user:${user.id}`)
     res.cookie('token', token, buildAuthCookieOptions(req))
     res.status(201).json({ user })
   } catch (e) {
@@ -82,6 +84,7 @@ router.post('/login', async (req: Request, res: Response): Promise<void> => {
       JWT_SECRET,
       { expiresIn: '7d' }
     )
+    await logAudit(req, user.id, 'LOGIN', `user:${user.id}`)
     res.cookie('token', token, buildAuthCookieOptions(req))
     res.json({ user: { id: user.id, email: user.email, firstName: user.firstName, lastName: user.lastName, role: user.role } })
   } catch (e) {
