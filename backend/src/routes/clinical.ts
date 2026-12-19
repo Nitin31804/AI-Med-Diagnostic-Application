@@ -1,9 +1,18 @@
 import { Router, Response } from 'express'
-import { PrismaClient } from '@prisma/client'
+import { prisma } from '../db'
 import { requireAuth, requireRole, AuthRequest } from '../middleware/auth'
 
 const router = Router()
-const prisma = new PrismaClient()
+
+function safeParseStringArray(raw: string | null | undefined): string[] {
+  if (!raw) return []
+  try {
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string') : []
+  } catch {
+    return []
+  }
+}
 
 // GET /api/clinical/doctor/queue
 router.get('/doctor/queue', requireAuth, requireRole(['DOCTOR', 'ADMIN']), async (req: AuthRequest, res: Response): Promise<void> => {
@@ -47,7 +56,7 @@ router.get('/doctor/queue', requireAuth, requireRole(['DOCTOR', 'ADMIN']), async
           chiefComplaint: latestDiagnosis?.chiefComplaint || 'No complaint on record',
           severity: latestDiagnosis?.severity || 1,
           duration: latestDiagnosis?.duration || 'Unknown',
-          symptoms: latestDiagnosis?.associatedSymptoms ? JSON.parse(latestDiagnosis.associatedSymptoms) : [],
+          symptoms: safeParseStringArray(latestDiagnosis?.associatedSymptoms),
           aiSuggestion: latestDiagnosis?.aiSuggestion || null,
         },
         notes: latestDiagnosis?.doctorNotes || '',
@@ -86,9 +95,13 @@ router.post('/patient/appointments', requireAuth, requireRole(['PATIENT']), asyn
     if (!patientProfile) { res.status(404).json({ error: 'Patient profile not found' }); return }
     
     const { doctorId, date, time, reason } = req.body
-    
-    // Convert date + time to ISO DateTime
-    const scheduledAt = new Date(`${date}T${time}:00`)
+
+    // Convert date + time to ISO DateTime and reject invalid values
+    const scheduledAt = new Date(`${String(date || '')}T${String(time || '')}:00`)
+    if (!doctorId || Number.isNaN(scheduledAt.getTime())) {
+      res.status(400).json({ error: 'Valid doctorId, date, and time are required' })
+      return
+    }
     
     const appt = await prisma.appointment.create({
       data: {
@@ -130,12 +143,28 @@ router.post('/patient/vitals', requireAuth, requireRole(['PATIENT']), async (req
   }
 })
 
-// POST /api/clinical/patient/prescriptions/:id/refill
+// POST /api/clinical/patient/prescriptions/:id/refill — enforces ownership check to prevent IDOR
 router.post('/patient/prescriptions/:id/refill', requireAuth, requireRole(['PATIENT']), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
+    const patientProfile = await prisma.patientProfile.findUnique({ where: { userId: req.user!.id } })
+    if (!patientProfile) {
+      res.status(404).json({ error: 'Patient profile not found' })
+      return
+    }
+
+    const prescriptionId = req.params.id as string
+    const existing = await prisma.prescription.findFirst({
+      where: { id: prescriptionId, patientId: patientProfile.id },
+      select: { id: true },
+    })
+    if (!existing) {
+      res.status(404).json({ error: 'Prescription not found' })
+      return
+    }
+
     await prisma.prescription.update({
-      where: { id: req.params.id as string },
-      data: { notes: 'REFILL_REQUESTED' }
+      where: { id: existing.id },
+      data: { notes: 'REFILL_REQUESTED' },
     })
     res.json({ success: true })
   } catch {

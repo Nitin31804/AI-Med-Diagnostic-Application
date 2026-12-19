@@ -73,7 +73,7 @@ export default function DoctorWorkspace() {
         duration: patient.triage.duration,
         associatedSymptoms: patient.triage.symptoms,
       })
-      setAiResult(res.data.data)
+      setAiResult({ ...res.data.data, source: res.data.source, fallbackReason: res.data.fallbackReason })
     } catch { setAiResult(null) }
     setAiLoading(false)
   }
@@ -258,7 +258,7 @@ export default function DoctorWorkspace() {
                     <button onClick={runAIAnalysis} disabled={aiLoading}
                       style={{padding:"11px 24px", background:"linear-gradient(135deg, var(--primary), var(--accent))", color:"white", fontWeight:700, fontSize:"14px", borderRadius:"10px", display:"flex", alignItems:"center", gap:"8px", border:"none", cursor:"pointer", opacity: aiLoading ? 0.7 : 1, transition:"all 0.2s"}}>
                       <Brain size={16}/>
-                      {aiLoading ? "Analyzing with Gemini AI..." : "Run Gemini AI Analysis"}
+                      {aiLoading ? "Analyzing symptoms..." : "Run AI Triage Analysis"}
                     </button>
                   </div>
 
@@ -267,8 +267,8 @@ export default function DoctorWorkspace() {
                       <div style={{display:"flex", alignItems:"center", gap:"12px"}}>
                         <div className="spinner" style={{borderTopColor:"var(--accent)"}}/>
                         <div>
-                          <div style={{color:"white", fontWeight:600}}>Gemini AI Analyzing Symptoms</div>
-                          <div style={{color:"rgba(255,255,255,0.5)", fontSize:"12px", marginTop:"2px"}}>Processing clinical data with Google Gemini 1.5 Flash...</div>
+                          <div style={{color:"white", fontWeight:600}}>AI Triage Analyzing Symptoms</div>
+                          <div style={{color:"rgba(255,255,255,0.5)", fontSize:"12px", marginTop:"2px"}}>Processing clinical data via local Ollama triage engine...</div>
                         </div>
                       </div>
                     </div>
@@ -279,10 +279,20 @@ export default function DoctorWorkspace() {
                       <div className="ai-panel-header">
                         <div className="ai-panel-icon"><Brain size={20}/></div>
                         <div>
-                          <div className="ai-panel-title">Gemini AI Clinical Analysis</div>
-                          <div className="ai-panel-subtitle">Powered by Google Gemini 1.5 Flash</div>
+                          <div className="ai-panel-title">AI Clinical Triage Analysis</div>
+                          <div className="ai-panel-subtitle">
+                            {aiResult.source === "fallback"
+                              ? "Rule-based fallback (local AI unavailable)"
+                              : "Powered by local Ollama triage model"}
+                          </div>
                         </div>
                       </div>
+
+                      {aiResult.source === "fallback" && (
+                        <div style={{background:"rgba(245, 158, 11, 0.14)", border:"1px solid rgba(245, 158, 11, 0.4)", padding:"10px 12px", borderRadius:"8px", marginBottom:"12px", fontSize:"12px", color:"#fbbf24"}}>
+                          <strong>Fallback Mode:</strong> {aiResult.fallbackReason || "Local AI service was unavailable; showing conservative rule-based guidance."}
+                        </div>
+                      )}
 
                       <span className={`ai-urgency-badge ai-urgency-${aiResult.urgency}`}>
                         <AlertTriangle size={12}/> {aiResult.urgency} Priority

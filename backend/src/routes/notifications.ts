@@ -1,9 +1,8 @@
 import { Router, Response } from 'express'
-import { PrismaClient } from '@prisma/client'
+import { prisma } from '../db'
 import { requireAuth, AuthRequest } from '../middleware/auth'
 
 const router = Router()
-const prisma = new PrismaClient()
 
 // Get all unread notifications for the logged in user
 router.get('/', requireAuth, async (req: AuthRequest, res: Response) => {
