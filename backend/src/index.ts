@@ -63,7 +63,11 @@ app.use((err: Error, _req: express.Request, res: express.Response, _next: expres
   res.status(500).json({ error: 'Internal server error' })
 })
 
-app.listen(PORT, () => {
-  console.log(`AetherMed Pro Backend running on http://localhost:${PORT}`)
-  startCronJobs()
-})
+if (process.env.NO_LISTEN !== '1') {
+  app.listen(PORT, () => {
+    console.log(`AetherMed Pro Backend running on http://localhost:${PORT}`)
+    startCronJobs()
+  })
+}
+
+export default app

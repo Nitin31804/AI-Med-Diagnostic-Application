@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   backend:
-    name: Backend Typecheck & Build
+    name: Backend Typecheck, Build & Tests
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -26,6 +26,7 @@ jobs:
       - run: npm ci
       - run: npx prisma generate
       - run: npm run build
+      - run: npm test
 
   e2e:
     name: Frontend Build & Playwright Tests
@@ -36,8 +37,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Install dependencies
-        run: npm install --legacy-peer-deps
+          cache: npm
+      - run: npm ci
       - name: Install Playwright Browsers
         run: npx playwright install --with-deps chromium
       - name: Build Next.js app

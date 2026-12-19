@@ -8,6 +8,8 @@
 
 > A HIPAA-aware AI-powered hospital management platform with patient records, doctor scheduling, appointment management and AI-driven medical insights.
 
+![AetherMed Pro Sign In](docs/login-preview.webp)
+
 ---
 
 > [!WARNING]
@@ -31,7 +33,7 @@
 
 | Layer | Technology |
 |---|---|
-| Framework | Next.js 16 (App Router) |
+| Framework | Next.js 16 + React 19 (App Router) |
 | Language | TypeScript |
 | AI Integration | Google Gemini (`gemini-3.5-flash-lite`) → Ollama → labeled fallback |
 | Styling | Tailwind CSS |
@@ -52,7 +54,7 @@ cp .env.example .env.local
 cp backend/.env.example backend/.env
 
 # Install frontend & backend dependencies
-npm install --legacy-peer-deps
+npm ci
 npm --prefix backend ci
 npx --prefix backend prisma generate
 
@@ -62,11 +64,21 @@ npm run dev:all
 
 Open [http://localhost:4000](http://localhost:4000) (API runs at [http://localhost:3001](http://localhost:3001)).
 
-## Running E2E Tests
+## Running Tests
 
 ```bash
+# Backend security & RBAC integration tests (isolated temp SQLite DB)
+npm --prefix backend run build && npm --prefix backend test
+
+# Frontend Playwright E2E tests
 npm run test
 ```
+
+## Screenshots
+
+| Sign In | Registration |
+| --- | --- |
+| ![Sign In](docs/login-preview.webp) | ![Register](docs/register-preview.webp) |
 
 ---
 
